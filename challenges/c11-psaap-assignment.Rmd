@@ -1,7 +1,7 @@
 ---
 title: "Regression Case Study: PSAAP II"
-author: "(Your name here)"
-date: 2020-
+author: "Isabella Salinas"
+date: Nov. 19, 2026
 output:
   github_document:
     toc: true
@@ -72,11 +72,41 @@ Figure 1. An example simulation, frozen at a specific point in time. An initial 
 
 ```{r q1-task}
 ## TODO: Perform your initial checks
+
+# Overall structure: rows, columns, types
+glimpse(df_psaap)
+```
+
+
+
+
+```{r}
+# How many rows per simulation? 
+df_psaap %>%
+  count(idx)
+
+df_psaap %>%
+  group_by(idx) %>%
+  summarise(
+    n_rows = n(),
+    n_x = n_distinct(x),
+    min_x = min(x),
+    max_x = max(x)
+  )
+```
+```{r}
+df_psaap %>%
+  distinct(idx, L, W, U_0, I_0, T_f) %>%
+  summary()
 ```
 
 **Observations**:
 
-- (Take notes here!)
+- There are 35 simulations total (idx 1-35, not 36), and each one has exactly 4 rows at x = 0.25, 0.5, 0.75, and 1.0, so 140 rows overall. Every idx/x combo shows up once, so it's balanced with no duplicates or missing slices.
+
+
+- When I collapsed it to one row per simulation, the inputs do vary between runs but not by a crazy amount, for example L is 0.13 to 0.20, W is 0.032 to 0.050, U_0 is 1.67 to 2.58, and T_f is 242 to 371. I_0 is on a  different scale though, from around 5.6 million to 8.8 million, so the coefficients later might look a bit weird just because of units.
+
 
 The important variables in this dataset are:
 
@@ -113,6 +143,16 @@ The primary output of interest is `T_norm = (avg_T - T_f) / T_f`, the normalized
 ## TODO: Visualize the data in df_psaap with T_norm against x;
 ##       design your visual to handle the multiple simulations,
 ##       each identified by different values of idx
+
+
+df_psaap %>%
+  ggplot(aes(x = x, y = T_norm, color = factor(idx))) +
+  geom_line() +
+  geom_point(alpha = 0.7, size = 1.5) +
+  labs(
+    x = "Channel Location (x)",
+    y = "Normalized Temperature Rise (T_norm)"
+  )
 ```
 
 ## Modeling
@@ -149,19 +189,29 @@ fit_nonphysical <-
 
 ## TODO: Compute a measure of accuracy for each fit above;
 ##       compare their relative performance
+
+mse(fit_baseline, df_validate)
+mse(fit_cheat, df_validate)
+mse(fit_nonphysical, df_validate)
 ```
 
 **Observations**:
 
 - Which model is *most accurate*? Which is *least accurate*?
-  - (Your response here)
-- What *Category* of variable is `avg_T`? Why is it such an effective predictor?
-  - (Your response here)
-- Would we have access to `avg_T` if we were trying to predict a *new* value of `T_norm`? Is `avg_T` a valid predictor?
-  - (Your response here)
-- What *Category* of variable is `idx`? Does it have any physical meaning?
-  - (Your response here)
 
+Most accurate is fit_cheat, least accurate is fit_nonphysical
+
+- What *Category* of variable is `avg_T`? Why is it such an effective predictor?
+
+avg_T is an Output. It's such an effective predictor because T_norm is calculated from it: T_norm = (avg_T - T_f) / T_f
+
+- Would we have access to `avg_T` if we were trying to predict a *new* value of `T_norm`? Is `avg_T` a valid predictor?
+
+No, we wouldn't have avg_T for a new prediction, and no, it's not a valid predictor. If we're trying to predict T_norm for a new design we haven't run yet, we haven't measured avg_T yet.
+  
+- What *Category* of variable is `idx`? Does it have any physical meaning?
+
+idx is really just a number with no physical meaning. idx is meant to simply represent the run number, so a run number of 8 doesn't mean that it is twice as higher/lower than a run number of 4.
 ### __q4__ Interpret this model
 
 Interpret the following model by answering the questions below.
@@ -174,22 +224,44 @@ fit_q4 <-
   df_train %>% 
   lm(formula = T_norm ~ . - idx - avg_q - avg_T - rms_T)
 ## TODO: Use some of the functions we learned in e-model01 through e-model03
+fit_q4 %>% tidy()
+
+df_psaap %>%
+  summarize(
+    sd_x = sd(x),
+    sd_Tf = sd(T_f)
+  )
 ```
 
 **Observations**:
 
 - Which columns are excluded in the model formula above? What categories do these belong to? Why are these important quantities to leave out of the model?
-  - (Your response here)
+
+The excluded columns are idx, avg_q, avg_T, rms_T. idx is just a run number, and avg_q, avg_T, rms_T are the outputs We leave them out for the same reason as Q3, idx has no physical meaning, and the outputs are left out because we wouldn't have them when predicting a new design.
+
 - Which inputs are *statistically significant*, according to the model?
-  - (Your response here)
+
+x, L, W, U_0, N_p, C_fp, d_p, C_pv, I_0
+
 - What is the regression coefficient for `x`? What about the regression coefficient for `T_f`?
-  - (Your response here)
+
+Coefficient for x is 1.018, coefficient for T_f is -0.000379.  
+
 - What is the standard deviation of `x` in `df_psaap`? What about the standard deviation of `T_f`? 
-  - (Your response here)
+
+SD of x is 0.289, SD of T_f is 41.7
+  
 - How do these standard deviations relate to the regression coefficients for `x` and `T_f`?
-  - (Your response here)
+
+The coefficient is per 1 unit, but 1 unit means something different for these two. For x, 1 is bigger than the whole range I observed (0.25 to 1.0), and a typical change is only 0.289 (from the SD_. For T_f, however, 1 is very small, since T_f is in the hundreds and a typical change is 41.7. So x's coefficient looks a lot bigger and T_f's looks small mostly because of units. 
+
+When we multiply to get a typical effect: x is 1.018 × 0.289 = about 0.294, and T_f is -0.000379 × 41.7 = about -0.016. So a typical change in x still matters more, but now we'ere able to compare them in a way that doesn't account for units.
+
+  
 - Note that literally *all* of the inputs above have *some* effect on the output `T_norm`; so they are all "significant" in that sense. What does this tell us about the limitations of statistical significance for interpreting regression coefficients?
-  - (Your response here)
+
+Since every input physically affects T_norm a little bit, they all show up as significant here, even the ones with small realistic effects. This might mean that some real but small effects would look not significant if we have a small amount of data because because we wouldn't be able to detect them. 
+
 
 ## Contrasting CI and PI
 
@@ -297,11 +369,15 @@ bind_rows(
 **Observations**:
 
 - Which model tends to be more accurate? How can you tell from this predicted-vs-actual plot?
-  - (Your response here)
+
+The q4 model is more accurate. The q4 points mostly along the diagonal, while the x-only model’s predictions fall into   horizontal rows with little relation to the actual T_norm.
+
 - Which model tends to be *more confident* in its predictions? Put differently, which model has *narrower prediction intervals*?
-  - (Your response here)
+
+The q4 models is also more confident in it's predictions It has much shorter preditcion bars than x-only. 
 - How many predictors does the `fit_simple` model need in order to make a prediction? What about your model `fit_q4`?
-  - (Your response here)
+
+Fit_q4 needs 17 predictors: x, L, W, U_0, N_p, k_f, T_f, rho_f, mu_f, lam_f, C_fp, rho_p, d_p, C_pv, h, I_0, and eps_p. fit_simple only needs x.
 
 Based on these results, you might be tempted to always throw every reasonable variable into the model. For some cases, that might be the best choice. However, some variables might be *outside our control*; for example, variables involving human behavior cannot be fully under our control. Other variables may be *too difficult to measure*; for example, it is *in theory* possible to predict the strength of a component by having detailed knowledge of its microstructure. However, it is *patently infeasible* to do a detailed study of *every single component* that gets used in an airplane.
 
@@ -336,22 +412,41 @@ pr_level <- 0.8
 #        use the validation data to check your uncertainty estimates, and 
 #        make a recommendation on a *dependable range* of values for T_norm
 #        at the point `df_design`
-fit_q6 <- NA
+fit_q6 <-
+  df_train %>% 
+  lm(data = ., formula = T_norm ~ x + L + W + U_0)
+df_design %>% 
+  add_uncertainties(fit_q6, interval = "prediction", prefix = "pi", level = pr_level)
 
+df_validate %>%                                  
+  add_uncertainties(fit_q6, interval = "prediction", prefix = "pi", level = pr_level)%>%             
+  mutate(inside = pi_lwr <= T_norm & T_norm <= pi_upr) %>%  
+  summarize(coverage = mean(inside)) 
 ```
 
 **Recommendation**:
 
 - How much do you trust your model? Why?
-  - (Your response here)
+
+I trust it somewhat, but not completely. On the validation data, 93% of cases landed inside the 80% intervals, so the intervals work well for cases like the ones in the data. However, the design’s U_0 = 1.0 is below the range of U_0 in the data (about 1.67 to 2.58), and L = 0.2 is at the top of its range (0.13 to 0.20). That means the prediction at the design point is extrapolating, and the interval doesn’t account for the real relationship possibly changing outside the observed range. The validation set is also small (15 simulations, 60 rows), and the four rows from each simulation aren’t independent of each other.
+
 - What kind of interval---confidence or prediction---would you use for this task, and why?
-  - (Your response here)
+
+I would use a prediction interval. The design team is building a single prototype, so they care about where one new value of T_norm will land, not the average trend
+  
+  
 - What fraction of validation cases lie within the intervals you predict? (NB. Make sure to calculate your intervals *based on the validation data*; don't just use one single interval!) How does this compare with `pr_level`?
-  - (Your response here)
+
+About 93% of validation cases (56 of 60) fell inside their intervals. That is higher than pr_level = 0.8.
+
+  
 - What interval for `T_norm` would you recommend the design team to plan around?
-  - (Your response here)
+
+I would recommend planning around a T_norm of about 1.46 to 2.30, with a predicted value of about 1.88. We would expect about 80% of prototypes to land in this range. Since the validation coverage came out higher than 80%, the true coverage may be somewhat higher.
+
 - Are there any other recommendations you would provide?
-  - (Your response here)
+
+The design’s U_0 = 1.0 is lower than anything in the simulations, so I’d run new simulations near that design to check the prediction before building. About 20% of prototypes could still land outside the range. Controlling more of the other variables would make the range narrower.
 
 *Bonus*: One way you could take this analysis further is to recommend which other variables the design team should tightly control. You could do this by fixing values in `df_design` and adding them to the model. An exercise you could carry out would be to systematically test the variables to see which ones the design team should more tightly control.
 
